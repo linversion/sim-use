@@ -3,7 +3,9 @@ name: sim-use
 description: Drive iOS Simulator, Android emulator/device, and physical iPhone/iPad screens for AI agents. Use when asked to automate a simulator or emulator, drive a real iOS device, tap/swipe/type on a device, describe UI, take a screenshot, or interact with a mobile app.
 ---
 
-Start at once with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
+For a device or an iOS Simulator, start with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
+
+For a running Android CLI apksim app instance, check that `sim-use apksim --help` lists `describe-ui` and `screenshot`. Then use `sim-use apksim ui --instance <NAME>` and `sim-use apksim screenshot --instance <NAME> --output shot.png`. Use the launcher's exact instance name and environment, not the ADB serial. This path only observes the app: skip bridge preflight and do not use its outline aliases for input.
 
 Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` work. Read `references/physical-ios.md` first.
 

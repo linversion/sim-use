@@ -95,6 +95,7 @@ struct SimUseLinux: AsyncParsableCommand {
             AndroidScreenshotCommand.self,
             Daemon.self,
             AndroidCommand.self,
+            ApksimCommand.self,
         ]
     )
 }

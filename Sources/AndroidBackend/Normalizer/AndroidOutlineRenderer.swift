@@ -31,6 +31,8 @@ public enum AndroidOutlineRenderer {
         public var filterOffscreen: Bool
         /// Group labels in text only. Leave entries and their aliases intact.
         package var compactListRows = false
+        /// Report clickability as view state without suggesting an input command.
+        var readOnly = false
 
         public init(filterOffscreen: Bool = true) {
             self.filterOffscreen = filterOffscreen
@@ -233,7 +235,8 @@ public enum AndroidOutlineRenderer {
         for (idx, item) in deduped.enumerated() {
             let region = item.declaredRegion ?? yBandRegion(for: item.frame, screenHeight: screen.height)
             let alias = aliasByEntryIndex[idx]
-            let states = AndroidClassifier.stateTags(role: item.role, node: item.node, label: item.label)
+            var states = AndroidClassifier.stateTags(role: item.role, node: item.node, label: item.label)
+            if options.readOnly, item.node.clickable { states.append("clickable") }
             let value = AndroidClassifier.effectiveValue(node: item.node, label: item.label)
             let resourceId = item.node.resourceIdShortName.isEmpty ? nil : item.node.resourceIdShortName
             let hint: String? = {
@@ -280,7 +283,7 @@ public enum AndroidOutlineRenderer {
             compactListRows: options.compactListRows,
             item: { deduped[indices[$0]] }
         )
-        let moreBelow = AndroidMoreBelow.hint(
+        let moreBelow = options.readOnly ? nil : AndroidMoreBelow.hint(
             root: root, shown: root.className == multiWindowMarker ? topLevelNodes : [root], screen: screen
         )
         var outline = Outline(

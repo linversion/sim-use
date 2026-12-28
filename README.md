@@ -274,13 +274,39 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 **Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
+### Android CLI apksim (experimental, read-only)
+
+Use a running instance of **Google's Android CLI apksim** (`android` on PATH;
+verified with Android CLI 1.1.17205650 / apksim API 37). Run from the same OS
+user and Android CLI home/run environment as the launcher and pass its exact
+instance name. A CapDroid relay's ADB serial is not the app instance name.
+
+```bash
+sim-use apksim ui --instance reading-room
+sim-use apksim ui --instance reading-room --json --no-raw
+sim-use apksim screenshot --instance reading-room --output room.png --json
+```
+
+`ui` (also `describe-ui`) reports the app views exposed by apksim, not the
+complete accessibility tree or system UI. Frames and the native screenshot
+use display pixels. With `--json`, `data.raw` is the normalized Android view
+tree (including clickability and visibility), unless you pass `--no-raw`.
+Screenshot defaults to `screenshot.png`; `--output -` streams PNG bytes and
+cannot be combined with `--json`.
+
+There is no ADB, bridge install, daemon, input, video or alias cache on this
+path. Don't use these outline aliases with `tap`. A stopped name fails; use
+unique names across launches if you need old selectors to stay invalid after
+restarts. apksim instances are not added to `sim-use devices`.
+
 ## Commands
 
-All device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Three command layers:
+Device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). The apksim namespace instead requires `--instance <NAME>`.
 
   * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
+  * **`sim-use apksim <verb>`** — named apksim instances: `ui` and `screenshot`.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
 
 Run `sim-use --help` or `sim-use <command> --help` for the full flag set.
@@ -1026,7 +1052,7 @@ This channel deliberately differs from the simulator backend:
 
 ## Architecture
 
-sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Input at a point on a physical device goes through `sim-use-device-input`, a small program that is installed beside `sim-use` and uses idb's `FBDeviceHID`. Every surface — simulator, Android and physical iOS — supports `--json` with the shared `{ok, data}` envelope.
+sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Input at a point on a physical device goes through `sim-use-device-input`, a small program that is installed beside `sim-use` and uses idb's `FBDeviceHID`. The apksim path calls Android CLI directly for app views and native PNGs. All backends support `--json` with the shared `{ok, data}` envelope.
 
 
 ## Viewer
