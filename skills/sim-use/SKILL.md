@@ -5,7 +5,11 @@ description: Drive iOS Simulator, Android emulator/device, and physical iPhone/i
 
 For a device or an iOS Simulator, start with `sim-use ui --device <UDID>`. If it fails, run `python3 scripts/preflight.py --device <UDID>` (install, version, device, daemon). `sim-use devices` lists targets; `--device` is optional when only one is running. Android needs `sim-use android init --device <serial>` once.
 
-For a running Android CLI apksim app instance, check that `sim-use apksim --help` lists `describe-ui` and `screenshot`. Then use `sim-use apksim ui --instance <NAME>` and `sim-use apksim screenshot --instance <NAME> --output shot.png`. Use the launcher's exact instance name and environment, not the ADB serial. This path only observes the app: skip bridge preflight and do not use its outline aliases for input.
+For Android CLI apksim, check `sim-use apksim --help` for the available verbs. Run `sim-use apksim instances` in the launcher's runtime environment (including CapDroid's `DROIDSIM_ROOT` if set). Use the exact instance name, not an ADB serial, and skip bridge preflight.
+
+- Observe with `sim-use apksim ui --instance <NAME>` or `sim-use apksim screenshot --instance <NAME> --output shot.png`. The view tree can omit Android accessibility information, even for a visible Compose control.
+- Act with `sim-use apksim tap --instance <NAME> --id <ID>` (or `--label` or `--point`), `sim-use apksim type --instance <NAME> 'text'` in a focused editor, or `sim-use apksim swipe --instance <NAME> <from-x,y> <to-x,y>`. Do not use outline aliases or send secrets through `type`.
+- Verify with `sim-use apksim ui --instance <NAME>` after each action. If input is unconfirmed, read the screen before acting again.
 
 Physical iPhone/iPad (kind `physical`): only `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` work. Read `references/physical-ios.md` first.
 

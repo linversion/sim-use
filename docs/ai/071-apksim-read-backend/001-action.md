@@ -11,7 +11,9 @@ renderer. The reader rejects an incomplete PNG before replacing a file.
 Clickability appears in the outline as view state, not as a sim-use input
 capability. The normalized raw tree also retains hidden nodes and their
 visibility flags. The read-only outline does not offer an ADB scroll command
-or publish a snapshot for aliases.
+or publish a snapshot for aliases. This describes the initial read-only
+implementation; see [the input and Compose amendment](002-input-and-compose-parity.md)
+for the expanded backend and readback limits.
 
 ## Verification
 

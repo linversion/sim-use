@@ -6,6 +6,9 @@
 | **Anchor date** | 2026-12-28 |
 | **Related** | [012 — Android bridge endpoint discovery](../012-android-bridge-discovery/000-plan.md) |
 
+> Updated 2026-12-28: The read-only scope below describes the first slice.
+> [The input and Compose amendment](002-input-and-compose-parity.md) extends it.
+
 ## Background
 
 Android CLI apksim can read the application's own views and capture its
@@ -55,3 +58,5 @@ it to a file or to stdout.
   device runners do not exercise this namespace.
 
 ## Amendments
+
+- Updated 2026-12-28: Extend the namespace to input and live discovery and verify Compose parity — see [002-input-and-compose-parity.md](002-input-and-compose-parity.md).

@@ -4,7 +4,7 @@ import SimUseCore
 import Testing
 @testable import AndroidBackend
 
-@Suite("apksim read-only backend")
+@Suite("apksim read backend")
 struct ApksimReadTests {
     @Test("The apksim namespace accepts an instance name, not an ADB relay address")
     func namedInstance() throws {
@@ -28,12 +28,14 @@ struct ApksimReadTests {
         #expect(button.label == "Open Travel shelf")
         #expect(button.role == "Button")
         #expect(button.frame == Outline.Frame(x: 20, y: 122, width: 1040, height: 126))
-        #expect(button.states.contains("clickable"))
         #expect(result.entries.first { $0.resourceId == "reserved_shelf" }?.states.contains("disabled") == true)
         #expect(!result.entries.contains { $0.resourceId == "hidden_note" })
 
         let raw = try #require(result.raw)
-        let tree = try JSONDecoder().decode(ElementNode.self, from: raw.encode())
+        let envelope = try JSONDecoder().decode(BridgeEnvelope<ElementNode>.self, from: raw.encode())
+        let tree = try #require(envelope.result)
+        #expect(envelope.isSuccess)
+        #expect(envelope.display == DisplayMetrics(width: 1080, height: 2400))
         #expect(find("open_shelf", in: tree)?.clickable == true)
         #expect(find("shelf_title", in: tree)?.clickable == false)
         #expect(find("hidden_note", in: tree)?.visibleToUser == false)

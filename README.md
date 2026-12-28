@@ -274,39 +274,52 @@ When `ADB_SERVER_SOCKET` points at an adb server on another machine (`tcp:<host>
 **Physical iPhones and iPads** (experimental) route through the same top-level verbs — `sim-use ui`, `sim-use tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `sim-use screenshot` work against a plugged-in device's UDID, in every app. `ui` gives the position of each element, and `tap @N` / `'#<id>'` / `--label` sends a touch to it. The touches need a Mac with Apple silicon and Xcode 27.1 or later. The remaining verbs reject with the reason and the nearest alternative — never assume capability parity; see the [capability matrix](#physical-ios-devices). sim-use installs and signs no runner.
 
 
-### Android CLI apksim (experimental, read-only)
+### Android CLI apksim (experimental)
 
-Use a running instance of **Google's Android CLI apksim** (`android` on PATH;
-verified with Android CLI 1.1.17205650 / apksim API 37). Run from the same OS
-user and Android CLI home/run environment as the launcher and pass its exact
-instance name. A CapDroid relay's ADB serial is not the app instance name.
+Use **Google's Android CLI apksim** (`android` on PATH; verified with
+Android CLI 1.1.17205650 / apksim API 37). Run as the launcher’s OS user,
+with the same Android CLI home and runtime environment. `apksim instances`
+lists live apps in that runtime root, including apps launched by CapDroid.
+If CapDroid uses a separate `DROIDSIM_ROOT`, use that same root. An ADB
+relay serial is not an instance name. Every command except `instances`
+requires an exact name, even if only one app is running.
 
 ```bash
-sim-use apksim ui --instance reading-room
-sim-use apksim ui --instance reading-room --json --no-raw
-sim-use apksim screenshot --instance reading-room --output room.png --json
+sim-use apksim instances --json
+sim-use apksim ui --instance reading-room --json
+sim-use apksim screenshot --instance reading-room --output room.png
+sim-use apksim tap --instance reading-room --id search
+sim-use apksim type --instance reading-room 'Travel'
+sim-use apksim swipe --instance reading-room 500,1400 500,500 --duration 0.35
 ```
 
-`ui` (also `describe-ui`) reports the app views exposed by apksim, not the
-complete accessibility tree or system UI. Frames and the native screenshot
-use display pixels. With `--json`, `data.raw` is the normalized Android view
-tree (including clickability and visibility), unless you pass `--no-raw`.
-Screenshot defaults to `screenshot.png`; `--output -` streams PNG bytes and
-cannot be combined with `--json`.
+`ui` (also `describe-ui`) reports app views and the virtual nodes apksim
+exposes for Compose. It is not the complete Android accessibility tree:
+fields, clipping, and system UI can differ from an ordinary Android emulator.
+With `--json`, `data.raw` includes the available interaction fields unless
+`--no-raw` is passed. UI frames, gestures and the native screenshot all use
+display pixels. Screenshot defaults to `screenshot.png`; `--output -` streams
+PNG bytes and cannot be combined with `--json`.
 
-There is no ADB, bridge install, daemon, input, video or alias cache on this
-path. Don't use these outline aliases with `tap`. A stopped name fails; use
-unique names across launches if you need old selectors to stay invalid after
-restarts. apksim instances are not added to `sim-use devices`.
+Tap by ID, label or point, not by outline alias. `type` inserts text in the
+focused IME editor and accepts `--stdin` for exact UTF-8 input. Do not use it
+for secrets: Android CLI receives the text in a subprocess argument. After
+input, read the UI to verify its effect; if an outcome is unknown, do not
+replay the action without checking the screen.
+
+This path uses no ADB, bridge install, daemon, video, or alias cache. Stopped
+names fail without falling back. Reusing a name targets the new launch, so
+use unique names if a stale selector must stay invalid after restarts.
+apksim instances do not appear in `sim-use devices`.
 
 ## Commands
 
-Device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). The apksim namespace instead requires `--instance <NAME>`.
+Device-scoped commands accept `--device <ID>` (optional when only one simulator is booted). Targeted apksim commands instead require `--instance <NAME>`.
 
   * **Top-level** — cross-platform verbs: `ui`, `tap`, `scroll`, `long-press`, `swipe`, `touch`, `multi-touch`, `type`, `button`, `gesture`, `keyboard-state`, `wait`, `screenshot`, `record-video`, `stream-video`, `launch`, `terminate`, `install`, `app-state`. Use `paste` on iOS only. Physical iOS devices route through `ui`, `tap`, `long-press`, `swipe`, `scroll`, `gesture`, `button home`, `type`, `paste`, `keyboard-state`, `wait` and `screenshot` only (the rest reject with the reason — see the [capability matrix](#physical-ios-devices)).
   * **`sim-use ios <verb>`** — iOS-Simulator-only: `key`, `key-combo`, `key-sequence`, `batch`, `rotate`, `fold`.
   * **`sim-use android <verb>`** — Android-only: `init`, `devices`, `ping`, and the original `android scroll --direction` form.
-  * **`sim-use apksim <verb>`** — named apksim instances: `ui` and `screenshot`.
+  * **`sim-use apksim <verb>`** — `instances`, `ui`, `screenshot`, `tap`, `type`, and `swipe`.
   * **`sim-use ios-device <verb>`** — physical-iOS-only: `devices`, `ui`, `screenshot`, `tap` (experimental). Peer of `ios`/`android`; also accepts ECIDs and the hierarchy tuning flags the top level doesn't carry.
 
 Run `sim-use --help` or `sim-use <command> --help` for the full flag set.
@@ -1052,7 +1065,7 @@ This channel deliberately differs from the simulator backend:
 
 ## Architecture
 
-sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Input at a point on a physical device goes through `sim-use-device-input`, a small program that is installed beside `sim-use` and uses idb's `FBDeviceHID`. The apksim path calls Android CLI directly for app views and native PNGs. All backends support `--json` with the shared `{ok, data}` envelope.
+sim-use drives iOS Simulators through the lower-level XCFrameworks of Facebook's [idb](https://github.com/facebook/idb) (statically linked), Apple's Accessibility APIs, and the simulator HID pipeline. Android devices are driven through an on-device bridge APK that exposes the AccessibilityService tree and input injection over HTTP, tunnelled via `adb forward`. Physical iOS devices go through a third path: idb's `FBDeviceControl` opens a lockdown service connection, over which sim-use speaks Apple's DTX message protocol to the accessibility audit daemon (screen capture instead shells out to Xcode's `devicectl`). Input at a point on a physical device goes through `sim-use-device-input`, a small program that is installed beside `sim-use` and uses idb's `FBDeviceHID`. The apksim path calls Android CLI directly for instance discovery, app views, native PNGs and input. All backends support `--json` with the shared `{ok, data}` envelope.
 
 
 ## Viewer

@@ -31,8 +31,8 @@ public enum AndroidOutlineRenderer {
         public var filterOffscreen: Bool
         /// Group labels in text only. Leave entries and their aliases intact.
         package var compactListRows = false
-        /// Report clickability as view state without suggesting an input command.
-        var readOnly = false
+        var showScrollHint = true
+        var retainIdentifiedContainers = false
 
         public init(filterOffscreen: Bool = true) {
             self.filterOffscreen = filterOffscreen
@@ -235,8 +235,7 @@ public enum AndroidOutlineRenderer {
         for (idx, item) in deduped.enumerated() {
             let region = item.declaredRegion ?? yBandRegion(for: item.frame, screenHeight: screen.height)
             let alias = aliasByEntryIndex[idx]
-            var states = AndroidClassifier.stateTags(role: item.role, node: item.node, label: item.label)
-            if options.readOnly, item.node.clickable { states.append("clickable") }
+            let states = AndroidClassifier.stateTags(role: item.role, node: item.node, label: item.label)
             let value = AndroidClassifier.effectiveValue(node: item.node, label: item.label)
             let resourceId = item.node.resourceIdShortName.isEmpty ? nil : item.node.resourceIdShortName
             let hint: String? = {
@@ -283,9 +282,9 @@ public enum AndroidOutlineRenderer {
             compactListRows: options.compactListRows,
             item: { deduped[indices[$0]] }
         )
-        let moreBelow = options.readOnly ? nil : AndroidMoreBelow.hint(
+        let moreBelow = options.showScrollHint ? AndroidMoreBelow.hint(
             root: root, shown: root.className == multiWindowMarker ? topLevelNodes : [root], screen: screen
-        )
+        ) : nil
         var outline = Outline(
             text: text + (moreBelow.map { "\n\($0)\n" } ?? ""),
             entries: canonical, lists: summaries, screen: screen, appLabel: appLabel
@@ -633,6 +632,7 @@ public enum AndroidOutlineRenderer {
            !actionableBeyondScroll,
            !node.scrollable,
            !siblingIdRepeats,
+           !(options.retainIdentifiedContainers && !node.resourceId.isEmpty && !node.children.isEmpty),
            Self.pureContainerClasses.contains(node.className) {
             return false
         }

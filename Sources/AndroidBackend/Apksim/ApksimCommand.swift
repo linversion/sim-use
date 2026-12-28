@@ -6,8 +6,8 @@ import SimUseCore
 package struct ApksimCommand: ParsableCommand {
     package static let configuration = CommandConfiguration(
         commandName: "apksim",
-        abstract: "Read a running Android CLI apksim instance without ADB.",
-        subcommands: [DescribeUI.self, Screenshot.self]
+        abstract: "Read and operate a running Android CLI apksim instance without ADB.",
+        subcommands: [DescribeUI.self, Screenshot.self, Tap.self, TypeText.self, Swipe.self, Instances.self]
     )
 
     package init() {}
@@ -17,14 +17,32 @@ package struct ApksimCommand: ParsableCommand {
         var instance: String
 
         func validate() throws {
-            guard !instance.isEmpty, !instance.hasPrefix("-"),
-                  instance != ".", instance != "..",
-                  instance.utf8.allSatisfy({
-                      (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
-                          || [45, 46, 95].contains($0)
-                  }) else {
+            guard ApksimReader.isInstanceName(instance) else {
                 throw ValidationError("Pass the exact apksim instance name using letters, digits, dots, underscores or hyphens, not an ADB serial.")
             }
+        }
+    }
+
+    struct Instances: SimUseExecutableCommand {
+        static let configuration = CommandConfiguration(
+            commandName: "instances",
+            abstract: "List live instance names, including CapDroid apps in the current apksim runtime root."
+        )
+
+        @Flag(name: .customLong("json"), help: "Emit the live instance names in the JSON envelope.")
+        var jsonOutput = false
+
+        struct ExecutionResult: Codable {
+            let instances: [String]
+        }
+
+        func execute() async throws -> ExecutionResult {
+            .init(instances: try ApksimReader.runningInstances())
+        }
+
+        func format(_ result: ExecutionResult) -> CommandOutput {
+            guard !result.instances.isEmpty else { return .init(stderr: "No running apksim instances in this runtime root.\n") }
+            return .raw(result.instances.joined(separator: "\n") + "\n")
         }
     }
 
