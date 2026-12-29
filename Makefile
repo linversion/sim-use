@@ -58,6 +58,9 @@ viewer:
 # with and without xcsift; the report only renders when xcsift is
 # there to read it.
 test: sync-skills
+ifeq ($(shell uname -s),Darwin)
+	@BUILD_OUTPUT_DIR=./build_products ./scripts/build.sh verify-xcframeworks
+endif
 	@$(call run_swift,swift test --enable-code-coverage,--coverage)
 
 # Run both platforms in sequence (iOS then Android), continuing past a
