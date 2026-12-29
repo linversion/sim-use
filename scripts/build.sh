@@ -505,7 +505,7 @@ function verify_idb_identity() {
   local stamp="$1"
   require_input "$stamp"
   if ! idb_build_identity | cmp -s - "$stamp"; then
-    echo "❌ Cached idb inputs do not match the selected Xcode, revision or patches. Run scripts/build.sh dev." >&2
+    echo "❌ Cached idb inputs do not match the selected Xcode, Swift compiler, revision or patches. Run scripts/build.sh dev." >&2
     exit 1
   fi
 }
@@ -514,6 +514,11 @@ function verify_idb_identity() {
 function idb_build_identity() {
   local patch
   xcodebuild -version || return 1
+  # SWIFT_EXEC can select a different compiler without changing Xcode.
+  if ! "${SWIFT_EXEC:-swiftc}" --version 2>/dev/null | grep 'Swift version'; then
+    echo "Cannot determine the Swift compiler version. Check SWIFT_EXEC and the selected toolchain." >&2
+    return 1
+  fi
   echo "$IDB_GIT_REF"
   {
     cat "$IDB_INPUTS" || return 1
@@ -597,7 +602,7 @@ Commands:
     Code sign both executables with Developer ID.
 
   verify-xcframeworks
-    Verify the Xcode build, idb inputs, modules and both architecture slices.
+    Verify the Xcode build, Swift compiler version, idb inputs, modules and both architecture slices.
 
   verify-arches
     Verify executable and frameworks include arm64 and x86_64 slices.
