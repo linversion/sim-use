@@ -318,6 +318,7 @@ struct ReleaseScriptTests {
         set -eo pipefail
         shopt -s nullglob
         xcodebuild -version
+        "${SWIFT_EXEC:-swiftc}" --version 2>/dev/null | grep 'Swift version'
         echo fixture
         cat patches/idb/inputs.txt patches/idb/*.patch | shasum -a 256
         """).output

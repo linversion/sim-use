@@ -208,6 +208,15 @@ struct AndroidTextOutputBudgetTests {
         """)
     }
 
+    // Swift Testing 6.3.1 can report 32 bytes even when the child writes nothing.
+    @Test func swiftTestingCapturesEmptyOutput() async throws {
+        let result = try await #require(
+            processExitsWith: .exitCode(1), observing: [\.standardErrorContent, \.standardOutputContent]
+        ) { exit(1) }
+        #expect(result.standardOutputContent.isEmpty)
+        #expect(result.standardErrorContent.isEmpty)
+    }
+
     @Test func missingID() async throws {
         let result = try await #require(
             processExitsWith: .exitCode(1), observing: [\.standardErrorContent, \.standardOutputContent]

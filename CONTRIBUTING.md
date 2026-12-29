@@ -59,12 +59,13 @@ make build      # build the sim-use executable
 make viewer     # build the bundled Viewer SPA (Tools/Viewer)
 ```
 
-On macOS, `./scripts/build.sh verify-xcframeworks` checks the cached idb
-inputs before a release build. Keep `build_products/XCFrameworks` (including
+On macOS, `make test` and release builds check the cached idb inputs first.
+Run `./scripts/build.sh verify-xcframeworks` to check them separately.
+Keep `build_products/XCFrameworks` (including
 `idb-build.txt` and `libraries.txt`) and `build_products/PrivateHeaders`
 together. The first directory keeps its CI cache name, but now contains
 universal archives and toolchain-specific Swift and Clang modules. After an Xcode,
-idb revision, patch or [input list](patches/idb/inputs.txt) change, run
+Swift compiler, idb revision, patch or [input list](patches/idb/inputs.txt) change, run
 `./scripts/build.sh dev` in a checkout with its own build directory. Do not
 run it over a symlink to a shared cache. If the resolved header paths change,
 use a fresh SwiftPM build directory to avoid stale Clang modules. See the
