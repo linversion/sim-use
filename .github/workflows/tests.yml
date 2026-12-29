@@ -106,9 +106,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The FB* frameworks build against SimulatorKit, which Xcode 27
-      # removed. Pin the newest Xcode 26.x on the image rather than the
-      # image default, which will eventually move past 26.
+      # Pin this job to the newest Xcode 26.x on the image, not the image
+      # default. Local builds also support Xcode 27 starting with Beta 4.
       - name: Select latest Xcode 26
         id: xcode
         run: |
