@@ -31,6 +31,8 @@ public enum AndroidOutlineRenderer {
         public var filterOffscreen: Bool
         /// Group labels in text only. Leave entries and their aliases intact.
         package var compactListRows = false
+        var showScrollHint = true
+        var retainIdentifiedContainers = false
 
         public init(filterOffscreen: Bool = true) {
             self.filterOffscreen = filterOffscreen
@@ -280,9 +282,9 @@ public enum AndroidOutlineRenderer {
             compactListRows: options.compactListRows,
             item: { deduped[indices[$0]] }
         )
-        let moreBelow = AndroidMoreBelow.hint(
+        let moreBelow = options.showScrollHint ? AndroidMoreBelow.hint(
             root: root, shown: root.className == multiWindowMarker ? topLevelNodes : [root], screen: screen
-        )
+        ) : nil
         var outline = Outline(
             text: text + (moreBelow.map { "\n\($0)\n" } ?? ""),
             entries: canonical, lists: summaries, screen: screen, appLabel: appLabel
@@ -630,6 +632,7 @@ public enum AndroidOutlineRenderer {
            !actionableBeyondScroll,
            !node.scrollable,
            !siblingIdRepeats,
+           !(options.retainIdentifiedContainers && !node.resourceId.isEmpty && !node.children.isEmpty),
            Self.pureContainerClasses.contains(node.className) {
             return false
         }

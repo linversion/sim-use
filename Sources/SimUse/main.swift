@@ -157,6 +157,7 @@ struct SimUse: AsyncParsableCommand {
             IOSSimCommand.self,
             IOSDeviceCommand.self,
             AndroidCommand.self,
+            ApksimCommand.self,
         ]
     )
 }
