@@ -21,10 +21,12 @@ import android.graphics.Rect
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
  * HTTP request → handler dispatcher.
@@ -46,6 +48,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class ActionRouter(
     private val serviceProvider: () -> AccessibilityService?,
     private val authManager: AuthManager,
+    private val rootWaitMs: Long = 2_000,
+    private val rootTimeoutMs: Long = 5_000,
 ) {
     private val treeHandler = TreeHandler()
     private val captureHandler = CaptureHandler()
@@ -54,18 +58,10 @@ class ActionRouter(
     private val keyboardStateHandler = KeyboardStateHandler()
     private val pasteHandler = PasteHandler()
 
-    // Borrowed verbatim from csat's deadlock-prevention design.
-    // CachedThreadPool is safe because callers are bounded by HttpServer's
-    // FixedThreadPool(4) and every task must complete within
-    // ROOT_WINDOW_TIMEOUT_SECONDS.
     private val rootWindowExecutor = Executors.newCachedThreadPool()
-    // Concurrent rootInActiveWindow calls can deadlock the Binder IPC
-    // path (csat confirmed on Samsung Galaxy + Gallery viewer). One in
-    // flight at a time; waiters get 503 instead of hanging.
+    // Concurrent root queries can deadlock the Binder IPC path. A caller
+    // that cannot get the slot must not start another query.
     private val rootWindowSemaphore = Semaphore(1)
-    private val activeRootCalls = AtomicInteger(0)
-    private val timeoutCount = AtomicInteger(0)
-    private val totalRootCalls = AtomicInteger(0)
 
     fun route(
         method: String,
@@ -122,17 +118,34 @@ class ActionRouter(
     }
 
     private fun handleTree(params: Map<String, String>): HttpResponse {
-        val service = requireService() ?: return serviceUnavailable()
-        val activeRoot = getRootWithTimeout(service) ?: return rootWindowTimeout()
+        val start = TimeSource.Monotonic.markNow()
+        return try {
+            val service = requireService()
+                ?: return readFailure(start, 503, "accessibility_service_not_running", "Accessibility service is not running")
+            withRoot(service) { root ->
+                buildTreeResponse(service, root, params["filter"]?.lowercase() == "true", start)
+            }
+        } catch (_: Exception) {
+            // Framework exceptions can include node text. Keep them out of
+            // both the response and the generic route exception logger.
+            readFailure(start, 500, "internal_error", "Internal error reading the accessibility tree")
+        }
+    }
+
+    private fun buildTreeResponse(
+        service: AccessibilityService,
+        activeRoot: AccessibilityNodeInfo,
+        filter: Boolean,
+        start: TimeMark,
+    ): HttpResponse {
         // buildTree recycles activeRoot in its finally — read everything
         // we still need from the node BEFORE handing it over. On API
         // 30-32 recycle() clears the fields, so a post-recycle windowId
         // read comes back UNDEFINED and every popup/dialog window would
         // silently vanish from the merged tree.
         val activeWindowId = activeRoot.windowId
-        val filter = params["filter"]?.lowercase() == "true"
         val activeTree = treeHandler.buildTree(activeRoot, filter)
-            ?: return HttpResponse(500, errorJson("tree_build_failed"))
+            ?: return readFailure(start, 500, "tree_build_failed", "Could not build the accessibility tree")
 
         // Merge in any same-task secondary windows (PopupWindow-style
         // overlays that aren't the active window root). LINE's chat
@@ -347,19 +360,12 @@ class ActionRouter(
         } catch (e: IllegalArgumentException) {
             return badRequest("invalid_base64")
         }
-        val root = getRootWithTimeout(service) ?: return rootWindowTimeout()
-        // The InputHandler only recycles the *focused* child it finds —
-        // the root we just borrowed is on us to recycle, same
-        // Binder-reference leak class handlePaste was fixed for.
-        return try {
+        return withInputRoot(service) { root ->
             when (inputHandler.inputText(root, text, clear)) {
                 InputHandler.InputResult.Ok -> HttpResponse(200, successJson())
                 InputHandler.InputResult.NoFocusedInput -> badRequest("no_focused_input")
                 InputHandler.InputResult.Rejected -> badRequest("input_rejected")
             }
-        } finally {
-            @Suppress("DEPRECATION")
-            try { root.recycle() } catch (_: Exception) {}
         }
     }
 
@@ -398,22 +404,13 @@ class ActionRouter(
         } catch (e: IllegalArgumentException) {
             return badRequest("invalid_base64")
         }
-        val root = getRootWithTimeout(service) ?: return rootWindowTimeout()
-        // The PasteHandler only recycles the *focused* child it
-        // finds — the root we just borrowed is on us to recycle.
-        // Without this try/finally the root would leak on every
-        // paste call (one AccessibilityNodeInfo per call, holding a
-        // Binder reference into system_server until the next GC).
-        return try {
+        return withInputRoot(service) { root ->
             when (pasteHandler.paste(service, root, text, replace)) {
                 PasteHandler.Result.Ok -> HttpResponse(200, successJson())
                 PasteHandler.Result.NoFocusedInput -> badRequest("no_focused_input")
                 PasteHandler.Result.PasteUnsupported -> HttpResponse(500, errorJson("paste_unsupported", "Focused field does not support ACTION_PASTE"))
                 PasteHandler.Result.ClipboardWriteFailed -> HttpResponse(500, errorJson("clipboard_write_failed", "ClipboardManager.setPrimaryClip was denied"))
             }
-        } finally {
-            @Suppress("DEPRECATION")
-            try { root.recycle() } catch (_: Exception) {}
         }
     }
 
@@ -441,50 +438,65 @@ class ActionRouter(
 
     // ── rootInActiveWindow with timeout + semaphore (csat lesson) ─
 
-    private fun getRootWithTimeout(service: AccessibilityService): AccessibilityNodeInfo? {
-        val callNum = totalRootCalls.incrementAndGet()
-        if (!rootWindowSemaphore.tryAcquire(ROOT_WINDOW_WAIT_SECONDS, TimeUnit.SECONDS)) {
-            Log.w(TAG, "rootInActiveWindow #$callNum skipped — another call in progress (active=${activeRootCalls.get()}, timeouts=${timeoutCount.get()})")
-            return null
-        }
-        @Suppress("UNUSED_VARIABLE")
-        val active = activeRootCalls.incrementAndGet()
-        val future = rootWindowExecutor.submit<AccessibilityNodeInfo?> {
-            // `rootInActiveWindow` can return null when the framework
-            // briefly has no "active" window — e.g. during transient
-            // popup transitions, FTUE overlays, or right after a
-            // fragment swap. Fall back to walking `service.windows`
-            // and picking the highest-layer user-facing app/system
-            // window (droidrun-portal pattern, commit 83afd440d). This
-            // does NOT fix the separate "non-null but stale" case
-            // (which the `typeWindowContentChanged` subscription bump
-            // addresses) — but it makes the null path resilient where
-            // before we returned a 504.
-            service.rootInActiveWindow ?: pickFallbackRoot(service)
-        }
-        return try {
-            future.get(ROOT_WINDOW_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        } catch (e: TimeoutException) {
-            // Cancel the in-flight Binder call when we give up
-            // waiting. Without `future.cancel(true)` the
-            // `rootInActiveWindow` task keeps running on its worker
-            // thread, holds the executor slot, and — worst case —
-            // eventually returns a `AccessibilityNodeInfo` that is
-            // never recycled because the original caller already
-            // bailed. Cancel + best-effort recycle of any late
-            // result closes the leak window.
-            future.cancel(true)
-            val total = timeoutCount.incrementAndGet()
-            Log.w(TAG, "rootInActiveWindow #$callNum TIMEOUT after ${ROOT_WINDOW_TIMEOUT_SECONDS}s (total_timeouts=$total), future cancelled")
-            null
-        } catch (e: Exception) {
-            future.cancel(true)
-            Log.w(TAG, "rootInActiveWindow #$callNum failed: ${e.message}")
-            null
+    private fun readFailure(start: TimeMark, status: Int, code: String, reason: String): HttpResponse {
+        val message = "$reason (elapsed ${start.elapsedNow().inWholeMilliseconds} ms)"
+        Log.w(TAG, "$code: $message")
+        return HttpResponse(status, errorJson(code, message))
+    }
+
+    // TreeHandler owns its root, but input and paste only recycle the focused child.
+    private fun withInputRoot(
+        service: AccessibilityService,
+        useRoot: (AccessibilityNodeInfo) -> HttpResponse,
+    ): HttpResponse = withRoot(service) { root ->
+        try {
+            useRoot(root)
         } finally {
-            activeRootCalls.decrementAndGet()
+            @Suppress("DEPRECATION")
+            try { root.recycle() } catch (_: Exception) {}
+        }
+    }
+
+    private fun withRoot(
+        service: AccessibilityService,
+        useRoot: (AccessibilityNodeInfo) -> HttpResponse,
+    ): HttpResponse {
+        val start = TimeSource.Monotonic.markNow()
+        fun failure(reason: String) = readFailure(start, 504, "root_window_timeout", reason)
+
+        val acquired = try {
+            rootWindowSemaphore.tryAcquire(rootWaitMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return readFailure(start, 500, "internal_error", "Interrupted waiting for a root query slot")
+        }
+        if (!acquired) {
+            return failure("Timed out waiting for a root query slot")
+        }
+        val root = try {
+            val future = rootWindowExecutor.submit<AccessibilityNodeInfo?> {
+                // During a window transition the active root can be null
+                // even though another user-facing window still has a root.
+                service.rootInActiveWindow ?: pickFallbackRoot(service)
+            }
+            try {
+                future.get(rootTimeoutMs, TimeUnit.MILLISECONDS)
+                    ?: return failure("No window root available")
+            } catch (_: TimeoutException) {
+                future.cancel(true)
+                return failure("Root query timed out")
+            } catch (e: Exception) {
+                future.cancel(true)
+                if (e is InterruptedException) Thread.currentThread().interrupt()
+                return failure("Internal error querying the window root")
+            }
+        } catch (_: RejectedExecutionException) {
+            return readFailure(start, 500, "internal_error", "Could not start the root query")
+        } finally {
             rootWindowSemaphore.release()
         }
+        // Only the query needs the slot. A later failure is not a root timeout.
+        return useRoot(root)
     }
 
     /**
@@ -540,9 +552,6 @@ class ActionRouter(
             Thread.currentThread().interrupt()
         }
     }
-
-    private fun rootWindowTimeout() =
-        HttpResponse(504, errorJson("root_window_timeout"))
 
     private fun requireService(): AccessibilityService? {
         val service = serviceProvider()
@@ -601,8 +610,6 @@ class ActionRouter(
     companion object {
         private const val TAG = "SimuseRouter"
         private const val DEFAULT_SWIPE_DURATION = 300L
-        private const val ROOT_WINDOW_TIMEOUT_SECONDS = 5L
-        private const val ROOT_WINDOW_WAIT_SECONDS = 2L
 
         /**
          * Class name + resource id stamped on the synthetic root that

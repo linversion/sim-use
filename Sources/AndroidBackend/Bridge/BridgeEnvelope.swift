@@ -137,7 +137,14 @@ public enum BridgeError: Error, LocalizedError, HintProviding {
         case .malformedEnvelope(let underlying):
             return "Bridge response was malformed: \(underlying)"
         case .applicationError(let status, let code, let message):
-            return "Bridge error (\(code ?? status)): \(message ?? "unknown")"
+            let prefix = "Bridge error (\(code ?? status))"
+            if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return "\(prefix): \(message)"
+            }
+            if code == "root_window_timeout" {
+                return "\(prefix): Could not read the window root. The bridge gave no details."
+            }
+            return "\(prefix): The bridge gave no details. Check the screen before retrying."
         case .protocolMismatch(let client, let bridge):
             return "Bridge protocol_version=\(bridge) does not match client expected=\(client). Run `sim-use android init --device <serial>` to upgrade the APK."
         case .bridgeVersionMismatch(let cli, let bridge, _):
@@ -151,6 +158,8 @@ public enum BridgeError: Error, LocalizedError, HintProviding {
         switch self {
         case .applicationError(_, let code, _):
             switch code {
+            case "root_window_timeout", "tree_build_failed":
+                return "Check that the device is awake and unlocked, then run `sim-use ui` to check the screen."
             case "clipboard_write_failed", "paste_unsupported":
                 return "use `sim-use type` for plain text — bypasses the clipboard"
             default:

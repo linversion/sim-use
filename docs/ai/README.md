@@ -101,6 +101,7 @@ docs/ai/NNN-<slug>/
 | 069 | [web-link-interior](069-web-link-interior/000-plan.md) | 2026-12-27 | Verify a reachable point inside a web link when its centre has no hit. |
 | 070 | [device-ui-with-frames](070-device-ui-with-frames/000-plan.md) | 2026-12-27 | Read the elements of any app on a physical device with their positions. |
 | 071 | [apksim-read-backend](071-apksim-read-backend/000-plan.md) | 2026-12-28 | Read and capture an explicit Android CLI apksim instance without ADB. |
+| 072 | [android-root-diagnostics](072-android-root-diagnostics/000-plan.md) | 2026-12-30 | Report why an Android root read failed and how long it took, without screen data. |
 
 ## History
 
