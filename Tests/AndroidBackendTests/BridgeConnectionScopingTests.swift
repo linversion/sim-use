@@ -856,6 +856,35 @@ final class BridgeConnectionScopingTests: XCTestCase {
         XCTAssertEqual(actions.filter { $0.port == 18082 }.count, 1)
     }
 
+    func testRootFailuresKeepTheBridgeDetailWithoutRepeatingTheRead() throws {
+        let client = try makeClient(environment: [:])
+        RecordingBridgeProtocol.businessStatus = 504
+        let prefix = "Bridge error (root_window_timeout): "
+        let fallback = "Could not read the window root. The bridge gave no details."
+        let cases = [
+            (#"{"status":"error","code":"root_window_timeout","error":"No window root available (elapsed 7 ms)"}"#,
+             "No window root available (elapsed 7 ms)"),
+            (#"{"status":"error","code":"root_window_timeout"}"#, fallback),
+            (#"{"status":"error","code":"root_window_timeout","error":"  "}"#, fallback),
+        ]
+        for (body, detail) in cases {
+            RecordingBridgeProtocol.treeBody = body
+            XCTAssertThrowsError(try client.fetchTreeRaw()) { error in
+                XCTAssertEqual(error.localizedDescription, prefix + detail)
+                XCTAssertTrue((error as? BridgeError)?.hint?.contains("sim-use ui") == true)
+            }
+        }
+        XCTAssertEqual(RecordingBridgeProtocol.requests().filter { $0.path == "/a11y_tree_full" }.count, cases.count)
+    }
+
+    func testMissingBridgeMessageKeepsTheCodeOrStatus() {
+        let coded = BridgeError.applicationError(status: "error", code: "tap_failed", message: nil)
+        let uncoded = BridgeError.applicationError(status: "error", code: nil, message: "\n")
+        let detail = "The bridge gave no details. Check the screen before retrying."
+        XCTAssertEqual(coded.localizedDescription, "Bridge error (tap_failed): \(detail)")
+        XCTAssertEqual(uncoded.localizedDescription, "Bridge error (error): \(detail)")
+    }
+
     /// A bridge error envelope is a business result: the endpoint stays.
     func testBridgeErrorEnvelopeKeepsTheEndpoint() throws {
         let client = try makeClient(environment: [:])
